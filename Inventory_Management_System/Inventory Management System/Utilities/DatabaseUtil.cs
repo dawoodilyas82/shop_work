@@ -1,6 +1,7 @@
 ﻿using System;
+using System.Configuration;
 using System.Data;
-using System.Data.OleDb;
+using System.Diagnostics;
 using System.Windows.Forms;
 using MySql.Data.MySqlClient;
 
@@ -8,62 +9,101 @@ namespace Inventory_Management_System.Utilities
 {
     static class DatabaseUtil
     {
-        static string dbPath = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "gac.accdb");
-        
-        //private static string connectionString = String.Format("Provider=Microsoft.ACE.OLEDB.12.0; Data Source= {0}", dbPath);
-        private static string connectionString = "datasource=127.0.0.1;port=3306;username=root;password=;database=gac;";
+        private static readonly string connectionString = ResolveConnectionString();
+
+        private static string ResolveConnectionString()
+        {
+            ConnectionStringSettings settings = ConfigurationManager.ConnectionStrings["InventoryDb"];
+            if (settings == null || string.IsNullOrWhiteSpace(settings.ConnectionString))
+            {
+                throw new InvalidOperationException("Missing InventoryDb connection string configuration.");
+            }
+
+            return settings.ConnectionString;
+        }
 
         public static DataTable fetchDataQuery(string query)
         {
+            return fetchDataQuery(query, Array.Empty<MySqlParameter>());
+        }
+
+        public static DataTable fetchDataQuery(string query, params MySqlParameter[] parameters)
+        {
             try
             {
-                MySqlConnection databaseConnection = new MySqlConnection(connectionString);
-                MySqlCommand commandDatabase = new MySqlCommand(query, databaseConnection);
-                commandDatabase.CommandTimeout = 60;
-                databaseConnection.Open();
-                DataTable adapter_DataTable = new DataTable();
-                MySqlDataAdapter adpater = new MySqlDataAdapter(commandDatabase);
-                adpater.Fill(adapter_DataTable);
-                databaseConnection.Close();
-                return adapter_DataTable;
+                using (MySqlConnection databaseConnection = new MySqlConnection(connectionString))
+                using (MySqlCommand commandDatabase = new MySqlCommand(query, databaseConnection))
+                {
+                    commandDatabase.CommandTimeout = 60;
+                    commandDatabase.Parameters.AddRange(parameters);
+                    using (MySqlDataAdapter adapter = new MySqlDataAdapter(commandDatabase))
+                    {
+                        DataTable adapter_DataTable = new DataTable();
+                        adapter.Fill(adapter_DataTable);
+                        return adapter_DataTable;
+                    }
+                }
             }
-            catch (Exception ex1)
+            catch (Exception ex)
             {
+                Debug.WriteLine(ex);
+                MessageBox.Show("Unable to load data from the database.");
                 return null;
             }
         }
+
         public static bool CommandExecutionQuery(string query)
         {
-            try{
-                MySqlConnection databaseConnection = new MySqlConnection(connectionString);
-                MySqlCommand commandDatabase = new MySqlCommand(query, databaseConnection);
-                commandDatabase.CommandTimeout = 60;
-                databaseConnection.Open();
-                commandDatabase.ExecuteNonQuery();
-                databaseConnection.Close();
-                return true;
-            }
-            catch (Exception ex1)
+            return CommandExecutionQuery(query, Array.Empty<MySqlParameter>());
+        }
+
+        public static bool CommandExecutionQuery(string query, params MySqlParameter[] parameters)
+        {
+            try
             {
+                using (MySqlConnection databaseConnection = new MySqlConnection(connectionString))
+                using (MySqlCommand commandDatabase = new MySqlCommand(query, databaseConnection))
+                {
+                    commandDatabase.CommandTimeout = 60;
+                    commandDatabase.Parameters.AddRange(parameters);
+                    databaseConnection.Open();
+                    commandDatabase.ExecuteNonQuery();
+                    return true;
+                }
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine(ex);
+                MessageBox.Show("Unable to save changes to the database.");
                 return false;
             }
         }
+
         public static bool doesRecordExistAgainstQuery(string query)
         {
-            try{
-                MySqlConnection databaseConnection = new MySqlConnection(connectionString);
-                MySqlCommand commandDatabase = new MySqlCommand(query, databaseConnection);
-                commandDatabase.CommandTimeout = 60;
-                databaseConnection.Open();
-                MySqlDataReader reader = commandDatabase.ExecuteReader();
-                if (reader.HasRows){
-                    databaseConnection.Close();
-                    return true;
+            return doesRecordExistAgainstQuery(query, Array.Empty<MySqlParameter>());
+        }
+
+        public static bool doesRecordExistAgainstQuery(string query, params MySqlParameter[] parameters)
+        {
+            try
+            {
+                using (MySqlConnection databaseConnection = new MySqlConnection(connectionString))
+                using (MySqlCommand commandDatabase = new MySqlCommand(query, databaseConnection))
+                {
+                    commandDatabase.CommandTimeout = 60;
+                    commandDatabase.Parameters.AddRange(parameters);
+                    databaseConnection.Open();
+                    using (MySqlDataReader reader = commandDatabase.ExecuteReader())
+                    {
+                        return reader.HasRows;
+                    }
                 }
-                databaseConnection.Close();
-                return false;
-            }catch (Exception ex1){
-                MessageBox.Show(ex1.ToString());
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine(ex);
+                MessageBox.Show("Unable to read data from the database.");
                 return false;
             }
         }
